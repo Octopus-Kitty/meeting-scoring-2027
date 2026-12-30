@@ -2,10 +2,10 @@
 <style>
 body{background:#edf4f4;color:#153344;margin:0;font:16px/1.65 system-ui}main{max-width:1000px;margin:auto;padding:16px}header,section{padding:20px;border-radius:18px;margin:12px 0;background:white;overflow:auto}header{background:#103449;color:#b9efdd}h2{margin:6px 0}b{color:white;font-size:38px;float:right}button,input,textarea,select{font:inherit;padding:10px;border:1px solid #c6dcdc;border-radius:10px;margin:4px;background:white;color:inherit}button{cursor:pointer;background:#08766c;color:white}button:disabled{opacity:.4}textarea{width:90%}label{display:inline-block;width:19%;text-align:center}label span{display:block;background:#eff4f7;margin:3px;padding:10px;border-radius:10px}label input{position:absolute;opacity:0}input:checked+span{background:#097568;color:white}table{width:100%;text-align:center;white-space:nowrap}td{padding:8px;border-bottom:1px solid #ddd}small{color:#526b78}#err{color:#ab4217}article{color:#173449;background:white;padding:12px}article:fullscreen{font-size:min(2vw,3vh);overflow:auto}pre{white-space:pre-wrap}
 #f label[for=note]{display:block;width:100%;text-align:left;margin:18px 0 8px;border-top:1px solid #dbe8e7;padding-top:16px}#note{display:block;box-sizing:border-box;width:100%;margin:0 0 10px;resize:vertical}#f label[for=note] small{white-space:nowrap;color:#08766c}</style><main><header><b id=clock></b>GI　/　GUBC　·　2027<h2 id=head>重点工作汇报评分</h2></header>
-<div id=err role=alert></div><section id=login>请使用本人抽取的评分码，首次登录绑定当前浏览器。<br><input type=password id=keyBox placeholder="评分码或管理密钥"><button onclick="enter()">进入</button></section>
+<div id=err role=alert></div><section id=login>员工首次输入评分码后，本机同一浏览器 6 小时内再次扫码可直接进入。请勿使用公用设备。<br><input type=password id=keyBox placeholder="评分码或管理密钥"><button onclick="enter()">进入</button></section>
 <section id=staff hidden><div id=info></div><form id=f hidden><small>1 完全没听懂 · 2 只听懂少部分 · 3 听懂大意 · 4 大部分都清楚 · 5 能用自己的话讲清楚</small><div id=qs></div><label for=note>针对本轮汇报，您希望进一步了解什么，或对2027年工作计划有什么建议？<small>（选填）</small></label><textarea id=note rows=3 maxlength=500 placeholder="请输入问题或建议，请勿填写可识别个人的信息"></textarea><br><button id=submitBtn>提交本轮评分</button></form></section>
 <section id=admin hidden><select id=round></select><button onclick="control('talk')">汇报 5 分钟</button><button onclick="control('vote')">开放评分 2 分钟</button><button onclick="control('stop')">结束本轮</button><br><button onclick="board.requestFullscreen()">全屏成绩</button><button onclick="document.querySelector('header').requestFullscreen()">全屏计时</button><button onclick="csv()">导出汇总</button><article id=board></article><details id=feedback><summary>本轮反馈 · 请先停止投影</summary><pre id=notes></pre></details></section>
-<footer hidden id=foot><small id=sync></small> <button onclick="sessionStorage.removeItem('cred27');location.reload()">退出</button></footer></main>
+<footer hidden id=foot><small id=sync></small> <button onclick="signOut()">退出并忘记登录</button></footer></main>
 <script>
 const url='https://ffdldhqtzfosaxguiufm.supabase.co',pub='sb_publishable_-B2GhBwGM1-YDvDve7X9-Q_w3ySa1K-',num=i=>'第0'+i+'位',questions=['我知道这个团队2027年优先做什么、要达到什么目标。','我清楚团队会采取哪些行动，以及如何判断工作是否见效。','我能跟上经理的讲解，用自己的话说出汇报要点。']
 qs.innerHTML=questions.map((q,i)=>'<p>'+q+'</p>'+[1,2,3,4,5].map(v=>'<label><input required type=radio name='+('abc'[i])+' value='+v+'><span>'+v+'</span></label>').join('')).join('')
@@ -15,9 +15,18 @@ function enter(){try{d=localStorage.getItem('browser27')||Array.from(crypto.getR
 async function call(op,p={}){
 if(busy)return;busy=true;clearTimeout(timer);submitBtn.disabled=true
 try{let resp=await fetch(url+'/rest/v1/rpc/meet27',{method:'POST',headers:{apikey:pub,'Content-Type':'application/json'},body:JSON.stringify({k,d,op,p}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(9000):undefined})
-let x=await resp.json();if(!resp.ok)throw Error(x.message||'请检查连接')
-sessionStorage.setItem('cred27',k);keyBox.value='';err.textContent='';render(x);sync.textContent='已同步 '+new Date().toLocaleTimeString()
-}catch(e){err.textContent=e.message+' · 操作未确认，请核对状态';sync.textContent='同步异常，正在重试'}finally{busy=false;submitBtn.disabled=false;if(state)timer=setTimeout(()=>call('read'),3500)}}
+let x=await resp.json();if(!resp.ok){if(!state&&resumeUntil&&x.message==='凭证无效'){localStorage.removeItem('staff27');resumeUntil=0}throw Error(x.message||'请检查连接')}
+if(!state){
+sessionStorage.removeItem('cred27')
+if(x.list){sessionStorage.setItem('cred27',k);localStorage.removeItem('staff27')}
+else{
+const expiry=resumeUntil||Date.now()+21600000
+localStorage.setItem('staff27',JSON.stringify({code:k,expiry}))
+setTimeout(()=>{if(Date.now()>=expiry)location.reload()},Math.max(0,expiry-Date.now()+50))
+}
+}
+keyBox.value='';err.textContent='';render(x);sync.textContent='已同步 '+new Date().toLocaleTimeString()
+}catch(e){if(!state){login.hidden=false;resumeUntil=0}err.textContent=e.message+' · 操作未确认，请核对状态';sync.textContent='同步异常，正在重试'}finally{busy=false;submitBtn.disabled=false;if(state)timer=setTimeout(()=>call('read'),3500)}}
 function control(op){let r=op==='stop'?state.r:+round.value;if(!busy&&confirm(num(r)+' · '+({talk:'开始汇报',vote:'开放或重新计时评分',stop:'结束评分'})[op]+'？'))call(op,{r,ver:state.ver})}
 f.onsubmit=e=>{e.preventDefault();call('send',{...Object.fromEntries(new FormData(f)),r:state.r,ver:state.ver,n:note.value})}
 function tick(){if(!state)return;let n=Math.max(0,Math.ceil((until-Date.now())/1000));clock.textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
@@ -32,5 +41,25 @@ let count=rows.find(v=>v[0]===num(x.r))[1]
 rows.unshift(['序号','份数','目标','行动','表达','GI份','GI分','GUBC份','GUBC分','综合分'])
 board.innerHTML='<h2>'+num(x.r)+'　'+count+' / 40 份 · 动态排名</h2><table>'+rows.map(a=>'<tr>'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table><small>目标 40%　行动 40%　表达 20%　·　综合满分 100，未收齐时为暂定结果</small>'}
 function csv(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(x=>x.join(',')).join('\r\n')]));a.download='评分汇总.csv';a.click()}
-setInterval(tick,250);try{keyBox.value=sessionStorage.getItem('cred27')||'';if(keyBox.value)enter()}catch{}
+let resumeUntil=0
+function signOut(){
+ if(!confirm('退出后再次扫码需要重新输入凭证。确认退出？'))return
+ sessionStorage.removeItem('cred27');localStorage.removeItem('staff27');location.reload()
+}
+window.addEventListener('storage',e=>{if(e.key==='staff27'&&state&&!state.list&&(!e.newValue||JSON.parse(e.newValue).code!==k))location.reload()})
+function refreshOnReturn(){
+ if(document.hidden||!state)return
+ if(!state.list){let v=JSON.parse(localStorage.getItem('staff27')||'null');if(!v||v.expiry<=Date.now()||v.code!==k){location.reload();return}}
+ if(!busy)call('read')
+}
+document.addEventListener('visibilitychange',refreshOnReturn)
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshOnReturn()})
+setInterval(tick,250)
+try{
+ let v=JSON.parse(localStorage.getItem('staff27')||'null')
+ if(v&&v.expiry<=Date.now()){localStorage.removeItem('staff27');v=null}
+ let prev=sessionStorage.getItem('cred27')
+ if(!prev&&v)resumeUntil=v.expiry
+ if(prev||v){keyBox.value=prev||v.code;login.hidden=true;err.textContent='正在进入本轮…';enter();keyBox.value=''}
+}catch{login.hidden=false;err.textContent='请允许浏览器保存登录状态'}
 </script></html>
