@@ -4,7 +4,7 @@ body{background:#edf4f4;color:#153344;margin:0;font:16px/1.65 system-ui}main{max
 #f label[for=note]{display:block;width:100%;text-align:left;margin:18px 0 8px;border-top:1px solid #dbe8e7;padding-top:16px}#note{display:block;box-sizing:border-box;width:100%;margin:0 0 10px;resize:vertical}#f label[for=note] small{white-space:nowrap;color:#08766c}</style><main><header><b id=clock></b>GI　/　GUBC　·　2027<h2 id=head>重点工作汇报评分</h2></header>
 <div id=err role=alert></div><section id=login>员工首次输入评分码后，本机同一浏览器 6 小时内再次扫码可直接进入。请勿使用公用设备。<br><input type=password id=keyBox placeholder="评分码或管理密钥"><button onclick="enter()">进入</button></section>
 <section id=staff hidden><div id=info></div><form id=f hidden><small>1 完全没听懂 · 2 只听懂少部分 · 3 听懂大意 · 4 大部分都清楚 · 5 能用自己的话讲清楚</small><div id=qs></div><label for=note>针对本轮汇报，您希望进一步了解什么，或对2027年工作计划有什么建议？<small>（选填）</small></label><textarea id=note rows=3 maxlength=500 placeholder="请输入问题或建议，请勿填写可识别个人的信息"></textarea><br><button id=submitBtn>提交本轮评分</button></form></section>
-<section id=admin hidden><select id=round></select><button onclick="control('talk')">汇报 5 分钟</button><button onclick="control('vote')">开放评分 2 分钟</button><button onclick="control('stop')">结束本轮</button><br><button onclick="board.requestFullscreen()">全屏成绩</button><button onclick="document.querySelector('header').requestFullscreen()">全屏计时</button><button onclick="csv()">导出汇总</button><button id=noteExport onclick="exportNotes()">导出全部匿名问题及建议</button><div id=exportMsg role=status></div><div style="padding:12px;background:#eaf5f4;border-radius:12px;margin-top:12px">独立投屏　<button onclick="present(0)">评分进度</button><button onclick="present(1)">综合排名</button><button onclick="present(2)">维度分析</button><br><small>电脑允许弹窗后，将观众窗口拖到扩展屏。按 1 / 2 / 3 切换，保持主持台打开。</small></div><article id=board></article><details id=feedback><summary>本轮反馈 · 请先停止投影</summary><pre id=notes></pre></details></section>
+<section id=admin hidden><div style="background:#edf7f5;padding:10px;border-radius:12px;margin-bottom:10px"><button id=advance onclick="control('next')" style="font-weight:bold"></button> <small id=cue aria-live="polite"></small></div><select id=round></select><button onclick="control('talk')">汇报 5 分钟</button><button onclick="control('vote')">开放评分 2 分钟</button><button onclick="control('stop')">结束本轮</button><br><button onclick="board.requestFullscreen()">全屏成绩</button><button onclick="document.querySelector('header').requestFullscreen()">全屏计时</button><button onclick="csv()">导出汇总</button><button id=noteExport onclick="exportNotes()">导出全部匿名问题及建议</button><div id=exportMsg role=status></div><div style="padding:12px;background:#eaf5f4;border-radius:12px;margin-top:12px">独立投屏　<button onclick="present(0)">评分进度</button><button onclick="present(1)">综合排名</button><button onclick="present(2)">维度分析</button><br><small>电脑允许弹窗后，将观众窗口拖到扩展屏。按 1 / 2 / 3 切换，保持主持台打开。</small></div><article id=board></article><details id=feedback><summary>本轮反馈 · 请先停止投影</summary><pre id=notes></pre></details></section>
 <footer hidden id=foot><small id=sync></small> <button onclick="signOut()">退出并忘记登录</button></footer></main>
 <script>
 const url='https://ffdldhqtzfosaxguiufm.supabase.co',pub='sb_publishable_-B2GhBwGM1-YDvDve7X9-Q_w3ySa1K-',num=i=>'第0'+i+'位',questions=['我知道这个团队2027年优先做什么、要达到什么目标。','我清楚团队会采取哪些行动，以及如何判断工作是否见效。','我能跟上经理的讲解，用自己的话说出汇报要点。']
@@ -12,8 +12,9 @@ qs.innerHTML=questions.map((q,i)=>'<p>'+q+'</p>'+[1,2,3,4,5].map(v=>'<label><inp
 for(let i=1;i<=8;i++)round.add(new Option(num(i),i))
 let k='',d='',state,until=0,rows=[],timer,busy=false
 function enter(){try{d=localStorage.getItem('browser27')||Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem('browser27',d);k=keyBox.value.toUpperCase().replace(/[-\s]/g,'');if(k)call('read')}catch{err.textContent='请启用浏览器存储并使用 HTTPS'}}
+let working='',pending=null,lockUntil=0
 async function call(op,p={}){
-if(busy)return;busy=true;clearTimeout(timer);submitBtn.disabled=true
+if(busy)return;busy=true;working=op;clearTimeout(timer);submitBtn.disabled=true
 try{let resp=await fetch(url+'/rest/v1/rpc/meet27',{method:'POST',headers:{apikey:pub,'Content-Type':'application/json'},body:JSON.stringify({k,d,op,p}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(9000):undefined})
 let x=await resp.json();if(!resp.ok){if(!state&&resumeUntil&&x.message==='凭证无效'){localStorage.removeItem('staff27');resumeUntil=0}throw Error(x.message||'请检查连接')}
 if(!state){
@@ -26,14 +27,26 @@ setTimeout(()=>{if(Date.now()>=expiry)location.reload()},Math.max(0,expiry-Date.
 }
 }
 keyBox.value='';err.textContent='';render(x);if(x.list){updated=Date.now();if(audience&&!audience.closed){const key=JSON.stringify([x.r,x.phase,rows]);if(key!==screenKey){screenKey=key;paint()}}}sync.textContent='已同步 '+new Date().toLocaleTimeString()
-}catch(e){if(!state){login.hidden=false;resumeUntil=0}err.textContent=e.message+' · 操作未确认，请核对状态';sync.textContent='同步异常，正在重试'}finally{busy=false;submitBtn.disabled=false;if(state)timer=setTimeout(()=>call('read'),3500)}}
-function control(op){let r=op==='stop'?state.r:+round.value;if(!busy&&confirm(num(r)+' · '+({talk:'开始汇报',vote:'开放或重新计时评分',stop:'结束评分'})[op]+'？'))call(op,{r,ver:state.ver})}
+}catch(e){if(!state){login.hidden=false;resumeUntil=0}if(state?.list)cue.textContent="同步失败，请核对轮次";err.textContent=e.message+' · 操作未确认，请核对状态';sync.textContent='同步异常，正在重试'}finally{busy=false;working='';submitBtn.disabled=false;if(pending){const task=pending;pending=null;if(state.ver===task.p.ver&&!err.textContent){call(task.op,task.p);return}cue.textContent='状态已变化，请核对当前轮次'}if(state)timer=setTimeout(()=>call('read'),3500)}}
+function control(op){
+ if(!state?.list||pending||Date.now()<lockUntil||(busy&&working!=='read'))return
+ let r=op==='stop'?state.r:Number(round.value)
+ if(op==='next'){r=state.phase==='wait'?state.r:state.r+1;op='talk'}
+ if(!(r>=1&&r<=8))return
+ const p={r,ver:state.ver}
+ lockUntil=Date.now()+900
+ cue.textContent='正在同步 '+num(r)+'…'
+ if(busy)pending={op,p};else call(op,p)
+}
 f.onsubmit=e=>{e.preventDefault();call('send',{...Object.fromEntries(new FormData(f)),r:state.r,ver:state.ver,n:note.value})}
 function tick(){if(!state)return;let n=Math.max(0,Math.ceil((until-Date.now())/1000));clock.textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
 if(!state.list){f.hidden=state.done||state.phase!=='vote'||!n;info.textContent=state.role+'　'+(state.done?'本轮已提交，请等待下一轮':f.hidden?'当前未开放评分，请保持页面打开':'请评价本轮汇报')}}
 function render(x){if(state?.r!==x.r){f.reset();feedback.open=false;round.value=x.r}
 state=x;until=Date.now()+x.secs*1000;login.hidden=true;foot.hidden=false;head.textContent=num(x.r)+' · '+({talk:'汇报中',wait:'等待开始',stop:'已结束',vote:'评分'}[x.phase]);tick()
 admin.hidden=!x.list;staff.hidden=!!x.list;if(!x.list)return
+advance.disabled=x.r===8&&x.phase!=='wait'
+advance.textContent=advance.disabled?'已到最后一位':(x.phase==='wait'?'开始 ':'下一位 → ')+num(x.phase==='wait'?x.r:x.r+1)+' · 汇报 5 分钟'
+if(!pending)cue.textContent='当前 '+num(x.r)+' · '+({wait:'待开始',talk:'汇报',vote:'评分',stop:'已结束'}[x.phase])+'　单击即生效'
 notes.textContent=x.notes.join('\n\n')||'暂无反馈'
 rows=Array.from({length:8},(_,i)=>{let a=x.list.filter(v=>v.r===i+1),sum=j=>a.reduce((s,v)=>s+v[j],0),n=sum('num'),avg=v=>v?(8*v.a+8*v.b+4*v.c)/v.num:0,g=a.find(v=>v.t==='GI'),u=a.find(v=>v.t==='GUBC')
 return [num(i+1),n,...['a','b','c'].map(j=>n?(sum(j)/n).toFixed(2):'—'),g?.num||0,g?avg(g).toFixed(2):'—',u?.num||0,u?avg(u).toFixed(2):'—',n?avg({a:sum('a'),b:sum('b'),c:sum('c'),num:n}).toFixed(2):'—']}).sort((a,b)=>(+b[9]||0)-(+a[9]||0))
