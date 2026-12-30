@@ -1,0 +1,127 @@
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>联动彩排 · 汇报评分</title>
+<style>
+body{background:#edf4f4;color:#153344;margin:0;font:16px/1.65 system-ui}main{max-width:1000px;margin:auto;padding:16px}header,section{padding:20px;border-radius:18px;margin:12px 0;background:white;overflow:auto}header{background:#103449;color:#b9efdd}h2{margin:6px 0}b{color:white;font-size:38px;float:right}button,input,textarea,select{font:inherit;padding:10px;border:1px solid #c6dcdc;border-radius:10px;margin:4px;background:white;color:inherit}button{cursor:pointer;background:#08766c;color:white}button:disabled{opacity:.4}textarea{width:90%}label{display:inline-block;width:19%;text-align:center}label span{display:block;background:#eff4f7;margin:3px;padding:10px;border-radius:10px}label input{position:absolute;opacity:0}input:checked+span{background:#097568;color:white}table{width:100%;text-align:center;white-space:nowrap}td{padding:8px;border-bottom:1px solid #ddd}small{color:#526b78}#err{color:#ab4217}article{color:#173449;background:white;padding:12px}article:fullscreen{font-size:min(2vw,3vh);overflow:auto}pre{white-space:pre-wrap}
+#f label[for=note]{display:block;width:100%;text-align:left;margin:18px 0 8px;border-top:1px solid #dbe8e7;padding-top:16px}#note{display:block;box-sizing:border-box;width:100%;margin:0 0 10px;resize:vertical}#f label[for=note] small{white-space:nowrap;color:#08766c}</style><main><header><b id=clock></b>彩排专用 · 不计入正式成绩<h2 id=head>重点工作汇报评分</h2></header>
+<div id=err role=alert></div><section id=login>每轮最多 5 份。请用体验码或原管理密钥。员工首次输入体验码后，本机同一浏览器 6 小时内再次扫码可直接进入。请勿使用公用设备。<br><input type=password id=keyBox placeholder="体验码或管理密钥"><button onclick="enter()">进入</button></section>
+<section id=staff hidden><div id=info></div><form id=f hidden><small>1 完全没听懂 · 2 只听懂少部分 · 3 听懂大意 · 4 大部分都清楚 · 5 能用自己的话讲清楚</small><div id=qs></div><label for=note>针对本轮汇报，您希望进一步了解什么，或对2027年工作计划有什么建议？<small>（选填）</small></label><textarea id=note rows=3 maxlength=500 placeholder="请输入问题或建议，请勿填写可识别个人的信息"></textarea><br><button id=submitBtn>提交本轮评分</button></form></section>
+<section id=admin hidden><p>彩排控制台 · 每轮最多 5 人。确认本轮已收齐后再切换。请勿在彩排填写真实敏感信息。</p><select id=round></select><button onclick="control('talk')">汇报 5 分钟</button><button onclick="control('vote')">开放评分 2 分钟</button><button onclick="control('stop')">结束本轮</button><br><button onclick="board.requestFullscreen()">全屏成绩</button><button onclick="document.querySelector('header').requestFullscreen()">全屏计时</button><button onclick="csv()">导出汇总</button><button id=noteExport onclick="exportNotes()">导出全部匿名问题及建议</button><div id=exportMsg role=status></div><div style="padding:12px;background:#eaf5f4;border-radius:12px;margin-top:12px">独立投屏　<button onclick="present(0)">评分进度</button><button onclick="present(1)">综合排名</button><button onclick="present(2)">维度分析</button><br><small>电脑允许弹窗后，将观众窗口拖到扩展屏。按 1 / 2 / 3 切换，保持主持台打开。</small></div><article id=board></article><details id=feedback><summary>本轮反馈 · 请先停止投影</summary><pre id=notes></pre></details><hr><button style="background:#953e30" onclick="resetDrill()">清空全部彩排数据</button><small> 仅重置彩排 8 轮，请先导出。</small></section>
+<footer hidden id=foot><small id=sync></small> <button onclick="signOut()">退出并忘记登录</button></footer></main>
+<script>
+const url='https://ffdldhqtzfosaxguiufm.supabase.co',pub='sb_publishable_-B2GhBwGM1-YDvDve7X9-Q_w3ySa1K-',num=i=>'第0'+i+'位',questions=['我知道这个团队2027年优先做什么、要达到什么目标。','我清楚团队会采取哪些行动，以及如何判断工作是否见效。','我能跟上经理的讲解，用自己的话说出汇报要点。']
+qs.innerHTML=questions.map((q,i)=>'<p>'+q+'</p>'+[1,2,3,4,5].map(v=>'<label><input required type=radio name='+('abc'[i])+' value='+v+'><span>'+v+'</span></label>').join('')).join('')
+for(let i=1;i<=8;i++)round.add(new Option(num(i),i))
+let k='',d='',state,until=0,rows=[],timer,busy=false
+function enter(){try{d=localStorage.getItem('trialBrowser27')||Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');localStorage.setItem('trialBrowser27',d);k=keyBox.value.toUpperCase().replace(/[-\s]/g,'');if(k)call('read')}catch{err.textContent='请启用浏览器存储并使用 HTTPS'}}
+async function call(op,p={}){
+if(busy)return;busy=true;clearTimeout(timer);submitBtn.disabled=true
+try{let resp=await fetch(url+'/rest/v1/rpc/drill27',{method:'POST',headers:{apikey:pub,'Content-Type':'application/json'},body:JSON.stringify({k,d,op,p}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(9000):undefined})
+let x=await resp.json();if(!resp.ok){if(!state&&resumeUntil&&x.message==='凭证无效'){localStorage.removeItem('trialStaff27');resumeUntil=0}throw Error(x.message||'请检查连接')}
+if(!state){
+sessionStorage.removeItem('trialAdmin27')
+if(x.list){sessionStorage.setItem('trialAdmin27',k);localStorage.removeItem('trialStaff27')}
+else{
+const expiry=resumeUntil||Date.now()+21600000
+localStorage.setItem('trialStaff27',JSON.stringify({code:k,expiry}))
+setTimeout(()=>{if(Date.now()>=expiry)location.reload()},Math.max(0,expiry-Date.now()+50))
+}
+}
+keyBox.value='';err.textContent='';render(x);if(x.list){updated=Date.now();if(audience&&!audience.closed){const key=JSON.stringify([x.r,x.phase,rows]);if(key!==screenKey){screenKey=key;paint()}}}sync.textContent='已同步 '+new Date().toLocaleTimeString()
+}catch(e){if(!state){login.hidden=false;resumeUntil=0}err.textContent=e.message+' · 操作未确认，请核对状态';sync.textContent='同步异常，正在重试'}finally{busy=false;submitBtn.disabled=false;if(state)timer=setTimeout(()=>call('read'),3500)}}
+function resetDrill(){
+ if(busy){alert('正在同步，请稍后再试');return}
+ const ver=state.ver
+ if(confirm('将清空全部 8 轮彩排评分和反馈并回到第 01 位，无法恢复。正式会议不受影响。确认清空？'))call('reset',{ver,r:1})
+}
+function control(op){let r=op==='stop'?state.r:+round.value;if(!busy&&confirm(num(r)+' · '+({talk:'开始汇报',vote:'开放或重新计时评分',stop:'结束评分'})[op]+'？'))call(op,{r,ver:state.ver})}
+f.onsubmit=e=>{e.preventDefault();call('send',{...Object.fromEntries(new FormData(f)),r:state.r,ver:state.ver,n:note.value})}
+function tick(){if(!state)return;let n=Math.max(0,Math.ceil((until-Date.now())/1000));clock.textContent=Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
+if(!state.list){f.hidden=state.done||state.phase!=='vote'||!n;info.textContent=state.role+'　'+(state.done?'本轮已提交，请等待下一轮':f.hidden?'当前未开放评分，请保持页面打开':'请评价本轮汇报')}}
+function render(x){if(state&&state.epoch!==x.epoch)exportMsg.textContent="彩排已重置";if(state?.r!==x.r||state?.epoch!==x.epoch){f.reset();feedback.open=false;round.value=x.r}
+state=x;until=Date.now()+x.secs*1000;login.hidden=true;foot.hidden=false;head.textContent='彩排 '+num(x.r)+' · '+({talk:'汇报中',wait:'等待开始',stop:'已结束',vote:'评分'}[x.phase]);tick()
+admin.hidden=!x.list;staff.hidden=!!x.list;if(!x.list)return
+notes.textContent=x.notes.join('\n\n')||'暂无反馈'
+rows=Array.from({length:8},(_,i)=>{let a=x.list.filter(v=>v.r===i+1),sum=j=>a.reduce((s,v)=>s+v[j],0),n=sum('num'),avg=v=>v?(8*v.a+8*v.b+4*v.c)/v.num:0,g=a.find(v=>v.t==='GI'),u=a.find(v=>v.t==='GUBC')
+return [num(i+1),n,...['a','b','c'].map(j=>n?(sum(j)/n).toFixed(2):'—'),g?.num||0,g?avg(g).toFixed(2):'—',u?.num||0,u?avg(u).toFixed(2):'—',n?avg({a:sum('a'),b:sum('b'),c:sum('c'),num:n}).toFixed(2):'—']}).sort((a,b)=>(+b[9]||0)-(+a[9]||0))
+let count=rows.find(v=>v[0]===num(x.r))[1]
+rows.unshift(['序号','份数','目标','行动','表达','GI份','GI分','GUBC份','GUBC分','综合分'])
+board.innerHTML='<h2>'+num(x.r)+'　'+count+' / 5 份 · 动态排名</h2><table>'+rows.map(a=>'<tr>'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table><small>目标 40%　行动 40%　表达 20%　·　综合满分 100，未收齐时为暂定结果</small>'}
+
+let audience=null,view=0,updated=0,screenKey=""
+const titles=['评分进度','综合排名','维度分析']
+function csvText(data){
+ const quote=x=>'"'+(/^[\s\uFEFF]*[=+@\-\t\r\n＝＋－＠]/u.test(x)?"'":"")+String(x).replace(/"/g,'""')+'"'
+ return '\ufeff'+[['出场序号','匿名问题及建议'],...data.map(o=>[num(o.round),o.note])].map(r=>r.map(quote).join(',')).join('\r\n')
+}
+async function exportNotes(){
+ noteExport.disabled=true;exportMsg.textContent='正在读取全部轮次…'
+ try{
+ const res=await fetch(url+'/rest/v1/rpc/drill27',{method:'POST',headers:{apikey:pub,'Content-Type':'application/json'},body:JSON.stringify({k,d,op:'notes',p:{}})})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([csvText(data)],{type:'text/csv;charset=utf-8'}))
+ a.download='彩排匿名问题及建议_'+new Date().toISOString().replace(/\D/g,'').slice(0,14)+'.csv'
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ exportMsg.textContent='已生成 '+data.length+' 条反馈，请查看下载记录。'
+ }catch{exportMsg.textContent='导出失败，请检查网络和管理权限后重试。'}finally{noteExport.disabled=false}
+}
+const visualCSS='*{box-sizing:border-box}body{margin:0;background:#092638;color:#fafcfb;font:2.6vmin/1.3 system-ui,"Microsoft Yahei";font-variant-numeric:tabular-nums;padding:3vh 4vw}header,footer,.line,.meter{display:flex;align-items:center;justify-content:space-between;gap:1vw}header{height:10vh;border-bottom:1px solid #365365}strong{font-size:4.4vmin}small,footer{font-size:2.1vmin;color:#b6cfdb}main{height:77vh;display:flex;flex-direction:column;justify-content:center}footer{height:7vh}button{background:#173d50;border:0;border-radius:.8vmin;padding:.7vmin 1.3vmin;color:white;cursor:pointer;font:inherit;font-size:2vmin;margin:.25vw}button.on{color:#092638;background:#85ebcf}.line{height:8.2vh;border-bottom:1px solid #22485b}.track{width:47%;background:#254658;border-radius:8px;overflow:hidden;height:2vh}i{display:block;height:100%;background:#57d7b9}em{font-style:normal;color:#8df0d1}table{border-spacing:.5vmin;width:100%;text-align:center}td,th{height:7.6vh;background:#15384a;border-radius:.7vmin}th{background:none;color:#aed0dc;font-size:2.2vmin}.meter img{width:min(37vw,60vh);display:block;margin-bottom:1vh}.big{font-size:14vmin;font-weight:700}.left{width:49%}.meter .track{width:100%;margin:3vh 0}.line b{width:10%;text-align:right}.line span{width:8%}.line small{width:12%;text-align:right}#warn{color:#ffca80} @media(max-aspect-ratio:1/1){body{font-size:3vw;padding:2vh 2vw}.meter{flex-direction:column;text-align:center}.left{width:80%}.meter img{width:56vw}.line .track{width:35%}small,footer,th{font-size:2.5vw}strong{font-size:4vw}}'
+function present(i){
+ if(!state?.list)return
+ view=i;feedback.open=false
+ if(!audience||audience.closed){
+ audience=window.open('','_blank','popup,width=1220,height=760')
+ if(!audience){exportMsg.textContent='请允许此网站弹出窗口，再点击展示页。';return}
+ const w=audience.document
+ w.open();w.write('<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>2027 · 观众屏</title><style>'+visualCSS+'</style><header><strong></strong><div>'+titles.map(v=>'<button>'+v+'</button>').join('')+'<button>全屏</button></div></header><main></main><footer><span></span><span id=warn></span></footer></html>');w.close()
+ w.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>{if(j<3){view=j;paint()}else if(w.fullscreenElement)w.exitFullscreen();else w.documentElement.requestFullscreen?.()})
+ w.onkeydown=e=>{if(['1','2','3'].includes(e.key)){view=Number(e.key)-1;paint()}}
+ }
+ paint();audience.focus()
+}
+function paint(){
+ if(!audience||audience.closed||!state?.list||rows.length!==9)return
+ const w=audience.document,arr=rows.slice(1),x=arr.find(a=>a[0]===num(state.r)),total=arr.reduce((s,a)=>s+a[1],0)
+ const bar=n=>'<div class=track><i style="width:'+n+'%"></i></div>'
+ const phase={vote:'评分',wait:'等待开始',talk:'汇报',stop:'已结束'}[state.phase]
+ w.querySelector('strong').textContent='彩排　/　'+titles[view]
+ w.querySelectorAll('button').forEach((b,j)=>b.className=j===view?'on':'')
+ w.querySelector('main').innerHTML=view===0?
+ '<div class=meter><div class=left><strong>'+x[0]+' · '+phase+'</strong><div class=big id=timer></div><strong>已提交　<em>'+x[1]+'</em> / 5</strong>'+bar(x[1]*20)+'GI　'+x[5]+' 份　　 GUBC　'+x[7]+' 份</div><div style="text-align:center"><img alt="评分入口" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABJwAAAScCAAAAADrRcoAAAAVNUlEQVR4nO3cQY4jyxEFQbXQ97+ytNWiPpBCBiJ9BmbLwZBZLLIdtXo///kXQM+/X18AwBdxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUj63TjkZ+OQQ//5+Leb6zt9v6//92X6tV+mr/nUq892Y+Pc0/tS/zua5skJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnICklQ3xLxsbxKXN5elr2djjfrVJfrOpXd9vn/Y3/x15cgKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIOnZhviXm63i6S3l083q09d+md7ynt56nr6nr65vY1e8tDVe+ju64ckJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnICk1Ib4Kzd74aW95puN86/Xnu5nT/+/LzdnnL7fqekt+dJud4knJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECkmyI/4Obfeqbje5TX2fcXPOp6Y3u023wm53tm9dOb5fbCz/nyQlIEicgSZyAJHECksQJSBInIEmcgCRxApLECUgSJyBJnIAkcQKSxAlIEicgSZyAJHECksQJSBInIEmcgKTUhvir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">微信扫码 · 输入团队体验码</div></div>':
+ view===1?arr.map((a,i)=>'<div class=line><span><em>'+(a[1]?1+arr.findIndex(y=>y[9]===a[9]):'—')+'</em></span><span>'+a[0]+'</span>'+bar(+a[9]||0)+'<b>'+a[9]+'</b><small>'+a[1]+' / 5 份</small></div>').join(''):
+ '<table><tr>'+['出场','重点与目标','行动计划','表达呈现','GI / 100','GUBC / 100','份数'].map(v=>'<th>'+v+'</th>').join('')+'</tr>'+arr.sort((a,b)=>a[0].localeCompare(b[0])).map(a=>'<tr><td>'+a[0]+'</td>'+a.slice(2,5).map(v=>'<td style="background:rgba(16,144,123,'+(+v?0.14+(+v-1)*.21:0)+')">'+v+'</td>').join('')+'<td>'+a[6]+'</td><td>'+a[8]+'</td><td>'+a[1]+'</td></tr>').join('')+'</table>'
+ w.querySelector('footer span').textContent=['联动彩排 · 仅供模拟，不计入正式成绩','综合满分 100 · 同分并列 · '+total+'/40 份'+(total<40?' · 暂定排名':''),'三项均分 1–5，颜色越亮分数越高 · 团队分为百分制'][view]
+ updateTime()
+}
+function updateTime(){
+ if(!audience||audience.closed)return
+ const w=audience.document,el=w.getElementById('timer')
+ if(el)el.textContent=clock.textContent
+ const warn=w.getElementById('warn')
+ if(warn)warn.textContent=Date.now()-updated>12000?'同步延迟 · 数据待更新':'同步于 '+new Date(updated).toLocaleTimeString()
+}
+window.addEventListener('pagehide',()=>{if(audience&&!audience.closed)audience.close()})
+
+function csv(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(x=>x.join(',')).join('\r\n')]));a.download='彩排评分汇总.csv';a.click()}
+let resumeUntil=0
+function signOut(){
+ if(!confirm('退出后再次扫码需要重新输入凭证。确认退出？'))return
+ sessionStorage.removeItem('trialAdmin27');localStorage.removeItem('trialStaff27');location.reload()
+}
+window.addEventListener('storage',e=>{if(e.key==='trialStaff27'&&state&&!state.list&&(!e.newValue||JSON.parse(e.newValue).code!==k))location.reload()})
+function refreshOnReturn(){
+ if(document.hidden||!state)return
+ if(!state.list){let v=JSON.parse(localStorage.getItem('trialStaff27')||'null');if(!v||v.expiry<=Date.now()||v.code!==k){location.reload();return}}
+ if(!busy)call('read')
+}
+document.addEventListener('visibilitychange',refreshOnReturn)
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshOnReturn()})
+setInterval(tick,250);setInterval(updateTime,500)
+try{
+ let v=JSON.parse(localStorage.getItem('trialStaff27')||'null')
+ if(v&&v.expiry<=Date.now()){localStorage.removeItem('trialStaff27');v=null}
+ let prev=sessionStorage.getItem('trialAdmin27')
+ if(!prev&&v)resumeUntil=v.expiry
+ if(prev||v){keyBox.value=prev||v.code;login.hidden=true;err.textContent='正在进入本轮…';enter();keyBox.value=''}
+}catch{login.hidden=false;err.textContent='请允许浏览器保存登录状态'}
+</script></html>
